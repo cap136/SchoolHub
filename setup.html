@@ -194,9 +194,10 @@ function steps() {
   ];
 }
 
+const SK = (location.pathname.split('/')[1] || 'site').toLowerCase() + ':sh_setup';
 let i = 0;
-try { const s = JSON.parse(localStorage.getItem('sh_setup') || '{}'); ['code', 'email', 'school'].forEach(k => s[k] && ($('#' + k).value = s[k])); i = s.i || 0; } catch (e) { }
-function save() { try { localStorage.setItem('sh_setup', JSON.stringify({ code: $('#code').value, email: $('#email').value, school: $('#school').value, i })); } catch (e) { } }
+try { const s = JSON.parse(localStorage.getItem(SK) || '{}'); ['code', 'email', 'school'].forEach(k => s[k] && ($('#' + k).value = s[k])); i = s.i || 0; } catch (e) { }
+function save() { try { localStorage.setItem(SK, JSON.stringify({ code: $('#code').value, email: $('#email').value, school: $('#school').value, i })); } catch (e) { } }
 function render() {
   const S = steps(); i = Math.max(0, Math.min(i, S.length - 1)); const s = S[i];
   $('#progress').innerHTML = S.map((x, n) => `<button type="button" class="${n === i ? 'on' : n < i ? 'done' : ''}" data-go="${n}" aria-label="Step ${n + 1}: ${esc(x.title)}"></button>`).join('');

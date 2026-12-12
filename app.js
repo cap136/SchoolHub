@@ -9,7 +9,9 @@ const DEMO = !CFG.api;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const store = { get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { } } };
+/* Each copy (SchoolHub, SchoolHub-sh01, ...) keeps its own browser storage, even though they share cap136.github.io. */
+const SITE = (location.pathname.split('/')[1] || 'site').toLowerCase();
+const store = { get(k) { try { return localStorage.getItem(SITE + ':' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { v ? localStorage.setItem(SITE + ':' + k, v) : localStorage.removeItem(SITE + ':' + k); } catch (e) { } } };
 const clone = o => JSON.parse(JSON.stringify(o));
 
 let TOKEN = DEMO ? '' : store.get('sh_token');

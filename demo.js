@@ -1,7 +1,7 @@
 /* Sample school, used only when config.js has no api link.
    It lives in this browser (localStorage), so trying things here changes nothing real. */
 window.SH_DEMO = (function () {
-  const KEY = 'sh_demo_db_v2';
+  const KEY = ((typeof location !== 'undefined' && location.pathname.split('/')[1]) || 'site').toLowerCase() + ':sh_demo_db_v2';
   const H = {
     now: () => Date.now(),
     uuid: () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Math.random().toString(36).slice(2) + Date.now().toString(36)),
