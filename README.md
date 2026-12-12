@@ -47,6 +47,9 @@ In **Admin → Features**: public page, staff feed, family feed, letters and sho
 
 ## Setting up a school
 
+**Step-by-step with pictures:** open `setup.html` on the site (for the main copy: https://cap136.github.io/SchoolHub/setup.html). It walks through making the school's copy of the site, the school's Google Sheet, and connecting the two, one step at a time.
+
+
 1. Make a Google Sheet in the school's own Google account. Extensions → Apps Script.
 2. Paste `apps-script/Code.gs` as Code.gs. Add a script file named **Core** and paste `core.js` into it. Put the admin's email in `ADMIN_EMAIL`.
 3. Run `setup()` once and approve the permissions. The admin's one-time PIN shows in the Execution log.

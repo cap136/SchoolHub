@@ -498,6 +498,7 @@ function aCopy() {
   const site = location.href.split('#')[0];
   return `<div class="card stack"><h2>Copy SchoolHub for another school</h2>
   <p style="margin:0">Each school gets its own copy of the site and its own Google Sheet, so no school can ever see another school's people or posts. A new copy starts blank: the sample school only shows until a sheet is connected.</p>
+  <div><a class="btn pri" href="setup.html" target="_blank" rel="noopener">Open the step-by-step setup (with pictures)</a></div>
   <ol class="steps">
     <li><b>Copy the site.</b> On GitHub, open the SchoolHub repo and choose <b>Use this template</b> (or Fork). Name it for the school. In the new repo: Settings → Pages → Deploy from branch <code>main</code>.</li>
     <li><b>Make the school's sheet.</b> The school makes a new Google Sheet in <b>their own</b> Google account, then Extensions → Apps Script.</li>
