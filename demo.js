@@ -1,7 +1,7 @@
 /* Sample school, used only when config.js has no api link.
    It lives in this browser (localStorage), so trying things here changes nothing real. */
 window.SH_DEMO = (function () {
-  const KEY = 'sh_demo_db_v1';
+  const KEY = 'sh_demo_db_v2';
   const H = {
     now: () => Date.now(),
     uuid: () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Math.random().toString(36).slice(2) + Date.now().toString(36)),
@@ -9,7 +9,8 @@ window.SH_DEMO = (function () {
     hash: s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return 'demo' + (h >>> 0).toString(16); },
     savePhoto: d => d, readPhoto: d => d
   };
-  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
   const ago = h => Date.now() - h * 36e5;
   const g = 'https://cap136.github.io/';
   const T = (name, url, cat, desc, roles) => ({ name, url, cat, desc, roles });
@@ -89,6 +90,20 @@ window.SH_DEMO = (function () {
       T('Timeline Builder', g + 'TimelineBuilder/', 'Operations', 'School year timeline', ['admin', 'lead', 'teacher']),
       T('Activity Recipes', g + 'ActivityRecipes/', 'Families', 'Visual recipes for crafts and activities', ['admin', 'lead', 'teacher', 'staff', 'family', 'public'])
     ].map((t, i) => Object.assign({ id: 't' + i, ord: i, hidden: false, signin: !t.url }, t));
+    const mon = (() => { const d = new Date(); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k + (d.getDay() === 0 || d.getDay() === 6 ? 7 : 0)); return iso(d); })();
+    const wd = n => { const d = new Date(mon + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+    db.spaces = [['Gym', '#1f4e79'], ['Tolley Town', '#2f7d5b'], ['Gross Motor', '#c0561f'], ['Leisure Lounge', '#8a4fbf'], ['Kitchen', '#b3392f'], ['Art Room', '#0f7c8c']].map(([name, color], i) => ({ id: 's' + i, name, color, ord: i, notes: '' }));
+    const B = (id, sid, title, grp, uid, date, time, endTime, freq, extra) => Object.assign({ id, sid, title, grp, uid, date, endDate: '', time, endTime, freq, until: '', desc: '', spots: '', status: 'ok', ts: ago(50), note: '' }, extra || {});
+    db.bookings = [
+      B('b1', 's0', 'Scooter Game', 'Axolotls', 'u2', wd(-28), '11:30', '12:15', 'weekly', { desc: 'Scooters', spots: '4' }),
+      B('b2', 's2', 'Obstacle course', 'Willow Room', 'u2', wd(-14), '09:30', '10:15', 'daily'),
+      B('b3', 's4', 'Cooking group: snack prep', 'Oak Room', 'u3', wd(-21), '13:00', '14:00', 'weekly', { desc: 'Life skills: following a visual recipe', spots: '2' }),
+      B('b4', 's5', 'Clay and painting', 'Cedar Room', 'u1', wd(2), '10:00', '11:30', 'once'),
+      B('b5', 's1', 'Community helpers pretend play', 'Willow Room', 'u4', wd(-7), '14:00', '14:45', 'biweekly'),
+      B('b6', 's3', 'Movie and calm-down time', 'Oak Room', 'u3', wd(4), '13:30', '14:30', 'once', { status: 'pending', ts: ago(3), desc: 'Reward for meeting the class goal' }),
+      B('b7', 's0', 'Field day practice', 'All grades', 'u4', wd(8), '09:00', '11:00', 'once', { endDate: wd(9), status: 'pending', ts: ago(1) })
+    ];
+    db.settings.specialDays = [{ date: wd(4), note: 'Early dismissal 12:30' }];
     db.groups = [{ id: 'g1', name: 'K–2 Team', desc: 'Planning for the Willow Room and K–2 supports', members: ['u1', 'u2', 'u4'], owner: 'u2', ts: ago(100) }];
     return db;
   }

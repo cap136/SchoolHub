@@ -38,9 +38,10 @@ const IC = {
   out: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-  back: '<path d="M15 5l-7 7 7 7"/>'
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  door: '<path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="15" cy="12" r="1"/>'
 };
-const EMO = { home: '\u{1F3EB}', dash: '\u{1F4CB}', feed: '\u{1F4F0}', family: '\u{1F46A}', letter: '\u{1F48C}', group: '\u{1F91D}', chat: '\u{1F4AC}', cal: '\u{1F4C5}', tools: '\u{1F9F0}', people: '\u{1F465}', user: '\u{1F464}', gear: '⚙️', school: '\u{1F3EB}' };
+const EMO = { home: '\u{1F3EB}', dash: '\u{1F4CB}', feed: '\u{1F4F0}', family: '\u{1F46A}', letter: '\u{1F48C}', group: '\u{1F91D}', chat: '\u{1F4AC}', cal: '\u{1F4C5}', tools: '\u{1F9F0}', door: '\u{1F6AA}', people: '\u{1F465}', user: '\u{1F464}', gear: '⚙️', school: '\u{1F3EB}' };
 const ic = (k, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k] || ''}</svg>`;
 const tabIc = k => set().emojiTabs ? `<span aria-hidden="true">${EMO[k] || ''}</span>` : ic(k);
 
@@ -55,7 +56,7 @@ const room = id => ((S.d || S.pub || {}).rooms || []).find(r => String(r.id) ===
 const roomName = id => !id || id === 'all' ? 'Whole school' : (room(id) || {}).name || 'Classroom';
 const roleName = r => (set().roleNames || {})[r] || r;
 const prefs = () => (me() && me().prefs) || {};
-const canAdmin = () => ['settings', 'people', 'approve', 'rooms', 'news', 'toolsEdit'].some(can);
+const canAdmin = () => ['settings', 'people', 'approve', 'rooms', 'news', 'toolsEdit', 'spaces'].some(can);
 function initials(n) { return String(n || '?').split(/\s+/).map(w => w[0] || '').slice(0, 2).join('').toUpperCase(); }
 function av(id, sm) { const u = user(id); return `<span class="av ${sm ? 'sm' : ''}" style="--c:${esc(safeColor((u.page || {}).color || roomColor(u)))}">${esc(initials(u.name))}</span>`; }
 function roomColor(u) { const r = room((u.rooms || [])[0]); return r ? r.color : ''; }
@@ -138,6 +139,7 @@ function tabsFor() {
   if (st && on('letters')) t.push(['letters', 'Letters', 'letter']);
   if (st && on('groups')) t.push(['groups', 'Groups', 'group']);
   if (on('messages')) t.push(['messages', 'Messages', 'chat']);
+  if (st && on('spaces')) t.push(['spaces', 'Spaces', 'door']);
   if (on('calendar')) t.push(['calendar', 'Calendar', 'cal']);
   if (on('tools')) t.push(['tools', 'Tools', 'tools']);
   if (on('directory')) t.push(['people', st ? 'People' : 'Our Staff', 'people']);
@@ -151,7 +153,8 @@ function counts() {
   const m = me(), mine = (m.rooms || []).map(String);
   const unread = S.d.msgs.filter(x => !x.read && String(x.from) !== String(m.id) && (String(x.to) === String(m.id) || (isStaff() && String(x.to).startsWith('room:') && (m.role === 'admin' || mine.includes(String(x.to).slice(5)))))).length;
   const pend = S.d.posts.filter(p => p.status === 'pending').length + (can('approve') || can('people') ? S.d.users.filter(u => u.status === 'pending').length : 0);
-  return { messages: unread, admin: can('approve') ? pend : 0 };
+  const sp = can('spaces') ? (S.d.bookings || []).filter(b => b.status === 'pending').length : 0;
+  return { messages: unread, admin: (can('approve') ? pend : 0) + sp, spaces: sp };
 }
 function header() {
   const s = set();
@@ -173,7 +176,7 @@ function header() {
 function render() {
   header();
   const v = $('#view'), t = S.tab;
-  const map = { home: vPublic, dash: vDash, staff: () => vFeed('staff'), family: () => vFeed('family'), letters: vLetters, groups: vGroups, messages: vMessages, calendar: vCalendar, tools: vTools, people: vPeople, page: vPage, admin: vAdmin };
+  const map = { spaces: vSpaces, home: vPublic, dash: vDash, staff: () => vFeed('staff'), family: () => vFeed('family'), letters: vLetters, groups: vGroups, messages: vMessages, calendar: vCalendar, tools: vTools, people: vPeople, page: vPage, admin: vAdmin };
   v.innerHTML = (map[t] || vPublic)();
   if (S.d && location.hash.slice(1) !== t) history.replaceState(null, '', '#' + t);
   loadPhotos(); wireSorts();
@@ -226,13 +229,13 @@ function widget(k) {
   const d = S.d, m = me(), st = isStaff();
   if (k === 'today') {
     const h = new Date().getHours(), hi = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-    const c = counts(), pend = d.posts.filter(p => p.status === 'pending').length + d.users.filter(u => u.status === 'pending').length;
+    const c = counts(), pend = d.posts.filter(p => p.status === 'pending').length + d.users.filter(u => u.status === 'pending').length + (can('spaces') ? (d.bookings || []).filter(b => b.status === 'pending').length : 0);
     const ev = d.events.filter(e => e.date === new Date().toISOString().slice(0, 10)).length;
     return `<div class="big">${hi}, ${esc(m.name.split(' ')[0])}</div><div class="muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${(m.rooms || []).length ? ' · ' + m.rooms.map(roomName).map(esc).join(', ') : ''}</div>
-    <div class="stats">${on('messages') ? `<button class="stat" type="button" data-tab="messages"><b>${c.messages || 0}</b>new message${c.messages === 1 ? '' : 's'}</button>` : ''}${can('approve') ? `<button class="stat" type="button" data-tab="admin" data-at="approvals"><b>${pend}</b>to approve</button>` : ''}${on('calendar') ? `<button class="stat" type="button" data-tab="calendar"><b>${ev}</b>event${ev === 1 ? '' : 's'} today</button>` : ''}${st && on('letters') ? `<button class="stat" type="button" data-tab="letters"><b>${d.letters.filter(l => String(l.to) === String(m.id)).length}</b>letters to you</button>` : ''}</div>`;
+    <div class="stats">${on('messages') ? `<button class="stat" type="button" data-tab="messages"><b>${c.messages || 0}</b>new message${c.messages === 1 ? '' : 's'}</button>` : ''}${can('approve') || can('spaces') ? `<button class="stat" type="button" data-tab="admin" data-at="approvals"><b>${pend}</b>to approve</button>` : ''}${on('spaces') && st ? `<button class="stat" type="button" data-tab="spaces"><b>${spacesToday()}</b>space booking${spacesToday() === 1 ? '' : 's'} today</button>` : ''}${on('calendar') ? `<button class="stat" type="button" data-tab="calendar"><b>${ev}</b>event${ev === 1 ? '' : 's'} today</button>` : ''}${st && on('letters') ? `<button class="stat" type="button" data-tab="letters"><b>${d.letters.filter(l => String(l.to) === String(m.id)).length}</b>letters to you</button>` : ''}</div>`;
   }
   if (k === 'news') return d.news.length ? `<ul class="list">${d.news.slice().sort((a, b) => b.ts - a.ts).slice(0, 4).map(newsLi).join('')}</ul>` : empty('No announcements.');
-  if (k === 'approvals') { const pp = d.posts.filter(p => p.status === 'pending'), pu = d.users.filter(u => u.status === 'pending'); return pp.length + pu.length ? `<ul class="list">${pu.map(u => `<li class="li"><div style="flex:1"><div class="t">${esc(u.name)}</div><div class="muted">Wants to join as ${esc(roleName(u.role))}${u.child ? ' · ' + esc(u.child) : ''}</div></div></li>`).join('')}${pp.map(p => `<li class="li"><div style="flex:1"><div class="t">${esc(p.title || p.text.slice(0, 60))}</div><div class="muted">${esc(user(p.uid).name)} · ${esc(audLabel(p.aud, p.room))}</div></div><button class="btn sm pri" type="button" data-act="approve" data-id="${p.id}">Approve</button></li>`).join('')}</ul><div style="margin-top:10px"><button class="btn sm" type="button" data-tab="admin" data-at="approvals">Open approvals</button></div>` : empty('All caught up.'); }
+  if (k === 'approvals') { const pp = d.posts.filter(p => p.status === 'pending'), pu = d.users.filter(u => u.status === 'pending'), pb = can('spaces') ? (d.bookings || []).filter(b => b.status === 'pending') : []; return pp.length + pu.length + pb.length ? `<ul class="list">${pu.map(u => `<li class="li"><div style="flex:1"><div class="t">${esc(u.name)}</div><div class="muted">Wants to join as ${esc(roleName(u.role))}${u.child ? ' · ' + esc(u.child) : ''}</div></div></li>`).join('')}${pb.map(b => `<li class="li" style="cursor:pointer" data-act="openBooking" data-id="${b.id}"><span class="dot" style="--c:${esc(safeColor((space(b.sid) || {}).color))};margin-top:7px"></span><div style="flex:1"><div class="t">${esc(b.title)}</div><div class="muted">${esc((space(b.sid) || {}).name || '')} · ${esc(whenText(b))} · ${esc(user(b.uid).name)}</div></div><span class="chip warn">Space request</span></li>`).join('')}${pp.map(p => `<li class="li"><div style="flex:1"><div class="t">${esc(p.title || p.text.slice(0, 60))}</div><div class="muted">${esc(user(p.uid).name)} · ${esc(audLabel(p.aud, p.room))}</div></div><button class="btn sm pri" type="button" data-act="approve" data-id="${p.id}">Approve</button></li>`).join('')}</ul><div style="margin-top:10px"><button class="btn sm" type="button" data-tab="admin" data-at="approvals">Open approvals</button></div>` : empty('All caught up.'); }
   if (k === 'inbox') { const th = threads().slice(0, 4); return th.length ? `<ul class="list">${th.map(t => `<li class="li" style="cursor:pointer" data-tab="messages" data-thread="${t.key}">${av(t.key, 1)}<div style="flex:1"><div class="t">${esc(t.title)}${t.unread ? ` <span class="chip warn">${t.unread} new</span>` : ''}</div><div class="muted">${esc(t.last.text.slice(0, 70))}</div></div></li>`).join('')}</ul>` : empty(st ? 'No messages from families.' : 'Send a message to your child\'s classroom from Messages.'); }
   if (k === 'tools') { const pin = prefs().pinned || [], ts = d.tools.filter(t => pin.includes(t.id) && !t.hidden); return ts.length ? `<div class="toolgrid">${ts.map(t => toolCard(t, false)).join('')}</div>` : empty('Tap the star on any tool in Tools to keep it here.'); }
   if (k === 'calendar') return eventList(d.events, 5);
@@ -417,12 +420,125 @@ function vPage() {
   ${!mine && on('letters') && u.role !== 'family' ? `<button class="btn pri" type="button" data-act="letterTo" data-id="${id}">Write ${esc(u.name.split(' ')[0])} a letter</button>` : ''}</div></div></div>`;
 }
 
+
+/* ---------- spaces (room booking, from Spacebook) ---------- */
+const space = id => ((S.d && S.d.spaces) || []).find(x => String(x.id) === String(id));
+const isoD = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayISO = () => isoD(new Date());
+function mondayOf(ds) { const d = new Date((ds || todayISO()) + 'T12:00:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return isoD(d); }
+/* The week Spaces opens on: this week, or next week on a Saturday or Sunday. */
+function schoolWeek() { const g = new Date().getDay(); return g === 0 || g === 6 ? addD(mondayOf(), 7) : mondayOf(); }
+function addD(ds, n) { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() + n); return isoD(d); }
+const FREQ = { once: 'Does not repeat', daily: 'Every school day', weekly: 'Every week', biweekly: 'Every other week' };
+function shortDate(ds) { return new Date(ds + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
+function timeRange(b) { return fmtTime(b.time) + (b.endTime ? '–' + fmtTime(b.endTime) : ''); }
+function whenText(b) {
+  const f = b.freq || 'once';
+  if (f === 'once') return shortDate(b.date) + (b.endDate && b.endDate !== b.date ? ' to ' + shortDate(b.endDate) : '') + ', ' + timeRange(b);
+  const wk = new Date(b.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long' });
+  return (f === 'daily' ? 'Every school day' : f === 'weekly' ? 'Every ' + wk : 'Every other ' + wk) + ', ' + timeRange(b) + (b.until ? ' until ' + shortDate(b.until) : '');
+}
+function spacesToday() { const t = todayISO(); return ((S.d && S.d.bookings) || []).filter(b => b.status === 'ok' && shOccurs(b, t)).length; }
+const R = () => set().spaceRules || { ahead: 30, days: 3, start: '07:30', end: '15:30' };
+const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+function vSpaces() {
+  const d = S.d, rules = R(), wk = S.week || schoolWeek(), days = [0, 1, 2, 3, 4].map(n => addD(wk, n));
+  const sp = d.spaces.slice().sort((a, b) => a.ord - b.ord), pick = S.space && space(S.space) ? S.space : 'all';
+  const st0 = shMin_(rules.start), en0 = shMin_(rules.end);
+  const s0 = Math.floor((st0 == null ? 450 : st0) / 30) * 30, e0 = Math.ceil((en0 == null ? 930 : en0) / 30) * 30, rows = Math.max(2, (e0 - s0) / 30), RH = 34;
+  const special = {}; (set().specialDays || []).forEach(x => special[x.date] = x.note);
+  const list = d.bookings.filter(b => b.status !== 'denied' && (pick === 'all' || String(b.sid) === String(pick)));
+  const col = ds => {
+    const items = list.filter(b => shOccurs(b, ds)).map(b => { const s = shMin_(b.time), e = shMin_(b.endTime); return { b, s, e: Math.max(e == null ? s + 60 : e, s + 20) }; }).sort((x, y) => x.s - y.s);
+    const lanes = []; items.forEach(it => { let l = lanes.findIndex(end => end <= it.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = it.e; it.l = l; });
+    const n = Math.max(1, lanes.length);
+    const slots = Array.from({ length: rows }, (_, i) => { const t = hhmm(s0 + i * 30); return `<button type="button" class="slot" style="top:${i * RH}px;height:${RH}px" data-act="newBooking" data-date="${ds}" data-time="${t}" aria-label="Ask for a space ${shortDate(ds)} at ${fmtTime(t)}"></button>`; }).join('');
+    return `<div class="daycol" style="height:${rows * RH}px">${slots}${items.map(it => { const s = space(it.b.sid) || {}; const top = Math.max(0, (it.s - s0) / 30 * RH), h = Math.max(24, (it.e - it.s) / 30 * RH - 3); return `<button type="button" class="bk ${it.b.status === 'pending' ? 'pend' : ''}" style="--c:${esc(safeColor(s.color))};top:${top}px;height:${h}px;left:calc(${it.l / n * 100}% + 2px);width:calc(${100 / n}% - 4px)" data-act="openBooking" data-id="${it.b.id}"><b>${esc(it.b.title)}</b><span>${esc(timeRange(it.b))}${pick === 'all' ? ' · ' + esc(s.name || '') : ''}</span>${it.b.status === 'pending' ? '<span>Waiting for approval</span>' : ''}</button>`; }).join('')}</div>`;
+  };
+  const mine = d.bookings.filter(b => String(b.uid) === String(me().id) && (b.status !== 'ok' || b.freq !== 'once' || (b.endDate || b.date) >= todayISO())).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const pend = d.bookings.filter(b => b.status === 'pending');
+  if (!sp.length) return `<div class="card stack"><h2>Spaces</h2>${empty(can('spaces') ? 'No spaces yet. Add your shared rooms in Admin, Spaces.' : 'No spaces have been set up yet.')}${can('spaces') ? '<div><button class="btn pri" type="button" data-tab="admin" data-at="spacesetup">Set up spaces</button></div>' : ''}</div>`;
+  const endFmt = days[4].slice(5, 7) !== days[0].slice(5, 7) ? { month: 'long', day: 'numeric' } : { day: 'numeric' };
+  return `<div class="stack">
+  <div class="row"><div style="flex:1"><h2>Spaces</h2><p class="muted" style="margin:4px 0 0">Every shared space for the week. Tap a booking to see it, or tap an empty time to ask for a space.${can('spaces') ? ' Your bookings are approved right away.' : ' Requests show as waiting until they are approved.'}</p></div>
+    <button class="btn pri" type="button" data-act="newBooking">${ic('plus')} ${can('spaces') ? 'Book a space' : 'Request a space'}</button></div>
+  <div class="row"><button class="btn sm" type="button" data-act="weekGo" data-n="-7" aria-label="Last week">${ic('back')}</button><button class="btn sm" type="button" data-act="weekGo" data-n="0">This week</button><button class="btn sm" type="button" data-act="weekGo" data-n="7" aria-label="Next week"><span style="display:inline-flex;transform:scaleX(-1)">${ic('back')}</span></button>
+    <b>${new Date(days[0] + 'T12:00:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric' })} – ${new Date(days[4] + 'T12:00:00').toLocaleDateString(undefined, endFmt)}</b></div>
+  <div class="chips"><button class="chip" type="button" data-spc="all" aria-pressed="${pick === 'all'}">All spaces</button>${sp.map(x => `<button class="chip" type="button" data-spc="${x.id}" aria-pressed="${String(pick) === String(x.id)}"><span class="dot" style="--c:${esc(safeColor(x.color))}"></span>${esc(x.name)}</button>`).join('')}</div>
+  <div class="card week-card"><div class="week">
+    <div class="tcol"><div class="dh"></div><div style="position:relative;height:${rows * RH}px">${Array.from({ length: rows }, (_, i) => { const m = s0 + i * 30; return m % 60 === 0 ? `<span style="top:${Math.max(0, i * RH - 7)}px">${fmtTime(hhmm(m))}</span>` : ''; }).join('')}</div></div>
+    ${days.map(ds => { const dd = new Date(ds + 'T12:00:00'); return `<div class="dcol"><div class="dh ${ds === todayISO() ? 'today-h' : ''} ${special[ds] != null ? 'special' : ''}"><b>${dd.toLocaleDateString(undefined, { weekday: 'short' })} ${dd.getDate()}</b>${special[ds] != null ? `<small>${esc(special[ds])}</small>` : ''}</div>${col(ds)}</div>`; }).join('')}
+  </div></div>
+  <div class="cols">${can('spaces') ? `<div class="card"><h3>Waiting for approval</h3><div style="margin-top:10px">${spaceReqList(pend, true)}</div></div>` : ''}
+  <div class="card"><h3>My requests and bookings</h3><div style="margin-top:10px">${spaceReqList(mine, false)}</div></div>
+  <div class="card"><h3>Booking rules</h3><ul class="list" style="margin-top:10px"><li class="li">${+rules.ahead ? `No more than ${esc(rules.ahead)} days ahead.` : 'Book as far ahead as you like.'}</li><li class="li">${+rules.days ? `No more than ${esc(rules.days)} day${+rules.days === 1 ? '' : 's'} in a row.` : 'No limit on days in a row.'}</li><li class="li">Requests wait until an approver says yes.</li></ul></div></div></div>`;
+}
+function spaceReqList(list, approver) {
+  if (!list.length) return empty(approver ? 'Nothing waiting.' : 'Nothing yet. Tap Request a space to ask for one.');
+  return `<ul class="list">${list.map(b => { const s = space(b.sid) || {}; return `<li class="li"><span class="dot" style="--c:${esc(safeColor(s.color))};margin-top:7px"></span><div style="flex:1;cursor:pointer" data-act="openBooking" data-id="${b.id}"><div class="t">${esc(b.title)} <span class="muted">${esc(s.name || '')}</span></div><div class="muted">${esc(whenText(b))}${approver ? ' · ' + esc(user(b.uid).name) : ''}</div>${b.status === 'denied' ? `<span class="chip" style="color:var(--bad)">Not approved${b.note ? ': ' + esc(b.note) : ''}</span>` : b.status === 'pending' ? '<span class="chip warn">Waiting for approval</span>' : '<span class="chip ok">Approved</span>'}</div>${approver && b.status === 'pending' ? `<button class="btn sm pri" type="button" data-act="decide" data-d="ok" data-id="${b.id}">Approve</button><button class="btn sm" type="button" data-act="decide" data-d="denied" data-id="${b.id}">Say no</button>` : ''}</li>`; }).join('')}</ul>`;
+}
+function bookingDialog(id, pre) {
+  const b = Object.assign({}, S.d.bookings.find(x => x.id === id) || Object.assign({ sid: S.space && S.space !== 'all' ? S.space : (S.d.spaces.slice().sort((a, c) => a.ord - c.ord)[0] || {}).id, date: todayISO(), time: '09:00', endTime: '', freq: 'once', grp: '' }, pre || {}));
+  if (!b.endTime && b.time && !id) b.endTime = hhmm(shMin_(b.time) + 30);
+  const sp = S.d.spaces.slice().sort((a, c) => a.ord - c.ord), app = can('spaces');
+  dialog(`<h2>${id ? 'Change booking' : app ? 'Book a space' : 'Request a space'}</h2>
+  <label class="f">Space<select name="sid">${sp.map(x => opt(x.id, x.name, b.sid)).join('')}</select></label>
+  <label class="f">What it's for<input name="title" required maxlength="120" value="${esc(b.title || '')}" placeholder="for example Scooter game"></label>
+  <label class="f">Group or class<input name="grp" maxlength="80" value="${esc(b.grp || '')}" placeholder="for example Axolotls"></label>
+  <div class="row"><label class="f" style="flex:1">Day<input type="date" name="date" required value="${esc(b.date)}"></label><label class="f" style="flex:1">Starts<input type="time" name="time" required value="${esc(b.time)}"></label><label class="f" style="flex:1">Ends<input type="time" name="endTime" value="${esc(b.endTime || '')}"></label></div>
+  <div class="row"><label class="f" style="flex:1">Repeats<select name="freq">${Object.keys(FREQ).map(k => opt(k, FREQ[k], b.freq)).join('')}</select></label>
+    <label class="f" style="flex:1" data-show="once">Last day (if more than one day)<input type="date" name="endDate" value="${esc(b.endDate || '')}"></label>
+    <label class="f" style="flex:1" data-show="repeat">Repeat until (optional)<input type="date" name="until" value="${esc(b.until || '')}"></label></div>
+  <label class="f">Spots open (optional)<input name="spots" inputmode="numeric" maxlength="10" value="${esc(b.spots || '')}"></label>
+  <label class="f">Description (optional)<textarea name="desc" rows="2" maxlength="1000">${esc(b.desc || '')}</textarea></label>
+  <div data-check class="stack" style="gap:6px"></div>${app ? '<label class="row hide" data-force><input type="checkbox" name="force"> Book it anyway</label>' : ''}`,
+    async fd => { const o = Object.fromEntries(fd); const force = !!o.force; delete o.force; return !!(await act('saveBooking', { booking: Object.assign({ id }, o), force, today: todayISO() }, app ? 'Booked' : 'Sent. It shows as waiting until it is approved.')); });
+  const f = $('#dlgForm');
+  const check = () => {
+    const o = Object.fromEntries(new FormData(f)), out = $('[data-check]', f);
+    $$('[data-show]', f).forEach(el => el.classList.toggle('hide', el.dataset.show === 'once' ? o.freq !== 'once' : o.freq === 'once'));
+    if (o.freq !== 'once') o.endDate = ''; else o.until = '';
+    const notes = shRuleNotes({ settings: set() }, o, todayISO()), cl = shClashes({ bookings: S.d.bookings }, o, id || '');
+    if (o.endTime && o.time && shMin_(o.endTime) <= shMin_(o.time)) notes.push('The end time has to be after the start time.');
+    const len = lenText(o.time, o.endTime);
+    out.innerHTML = (len ? `<div class="muted">${esc(len)} · ${esc(o.freq === 'once' ? 'one time' : FREQ[o.freq].toLowerCase())}</div>` : '') + notes.map(n => `<div class="notice" style="margin:0">${esc(n)}${app ? ' You can still book it.' : ''}</div>`).join('') + cl.map(c => `<div class="notice bad" style="margin:0">Taken: ${esc(c.title)} on ${esc(shortDate(c.date))} at ${esc(fmtTime(c.time))}${c.status === 'pending' ? ' (waiting for approval)' : ''}</div>`).join('') + (!notes.length && !cl.length && o.title ? '<span class="chip ok" style="width:fit-content">This time is free</span>' : '');
+    const fc = $('[data-force]', f); if (fc) fc.classList.toggle('hide', !cl.length);
+  };
+  f.oninput = check; f.onchange = check; check();
+}
+function bookingInfo(id) {
+  const b = S.d.bookings.find(x => x.id === id); if (!b) return;
+  const s = space(b.sid) || {}, mine = String(b.uid) === String(me().id), app = can('spaces');
+  const D = $('#dlg'), f = $('#dlgForm');
+  f.onsubmit = e => e.preventDefault(); f.oninput = null; f.onchange = null;
+  f.innerHTML = `<div class="row"><span class="dot" style="--c:${esc(safeColor(s.color))}"></span><b>${esc(s.name || 'Space')}</b>${b.status === 'pending' ? '<span class="chip warn">Waiting for approval</span>' : b.status === 'denied' ? '<span class="chip" style="color:var(--bad)">Not approved</span>' : '<span class="chip ok">Approved</span>'}</div>
+  <h2>${esc(b.title)}</h2><div>${esc(whenText(b))}${lenText(b.time, b.endTime) ? ' (' + esc(lenText(b.time, b.endTime)) + ')' : ''}</div>
+  ${b.grp ? `<div><b>Group:</b> ${esc(b.grp)}</div>` : ''}<div><b>Booked by:</b> ${esc(user(b.uid).name)}</div>${b.spots ? `<div><b>Spots open:</b> ${esc(b.spots)}</div>` : ''}${b.desc ? `<div style="white-space:pre-wrap">${esc(b.desc)}</div>` : ''}${b.note ? `<div class="muted">Note: ${esc(b.note)}</div>` : ''}
+  <div class="row"><span class="sp"></span>${app && b.status === 'pending' ? `<button class="btn pri" type="button" data-act="decide" data-d="ok" data-id="${b.id}">Approve</button><button class="btn" type="button" data-act="decide" data-d="denied" data-id="${b.id}">Say no</button>` : ''}
+  ${app || (mine && b.status === 'pending') ? `<button class="btn" type="button" data-act="editBooking" data-id="${b.id}">Change</button>` : ''}${app || mine ? `<button class="btn ghost bad" type="button" data-act="removeBooking" data-id="${b.id}">${mine && b.status === 'pending' ? 'Cancel request' : 'Remove'}</button>` : ''}<button class="btn" type="button" data-act="dlgClose">Close</button></div>`;
+  if (!D.open) D.showModal();
+}
+function aSpaces() {
+  const d = S.d, r = R(), days = set().specialDays || [];
+  return `<div class="card stack"><div class="row"><h2 style="flex:1">Spaces</h2><button class="btn pri" type="button" data-act="addSpace">${ic('plus')} Add space</button></div>
+  <p class="muted" style="margin:0">The shared rooms staff can book. Tap a name to change it. Drag the dots to reorder. Removing a space also removes its bookings.</p>
+  <ul class="list" data-sort="spaces">${d.spaces.slice().sort((a, b) => a.ord - b.ord).map(x => `<li class="li" data-key="${x.id}"><button class="grip" type="button" aria-label="Drag to move">${ic('grip')}</button><input type="color" value="${esc(/^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#1f4e79')}" data-scolor="${x.id}" aria-label="Colour" style="width:40px;height:34px;border:0;background:none;padding:0"><div style="flex:1"><div class="t" data-sedit="${x.id}:name" contenteditable="true">${esc(x.name)}</div><div class="muted" data-sedit="${x.id}:notes" contenteditable="true">${esc(x.notes || 'Add a note (where it is, what is in it)')}</div></div><span class="muted">${(n => n + ' booking' + (n === 1 ? '' : 's'))(d.bookings.filter(b => b.sid === x.id && b.status === 'ok').length)}</span><button class="x" type="button" data-act="removeSpace" data-id="${x.id}" aria-label="Remove ${esc(x.name)}">${ic('x')}</button></li>`).join('') || empty('No spaces yet.')}</ul></div>
+  <div class="card stack"><h2>Booking rules</h2><p class="muted" style="margin:0">Staff requests that break a rule cannot be sent. Approvers can still book anything.</p><div class="cols">
+    <label class="f">Furthest ahead (days, 0 for no limit)<input type="number" min="0" max="365" data-srule="ahead" value="${esc(r.ahead)}"></label>
+    <label class="f">Most days in a row (0 for no limit)<input type="number" min="0" max="60" data-srule="days" value="${esc(r.days)}"></label>
+    <label class="f">School day starts<input type="time" data-srule="start" value="${esc(r.start)}"></label><label class="f">School day ends<input type="time" data-srule="end" value="${esc(r.end)}"></label></div></div>
+  <div class="card stack"><div class="row"><h2 style="flex:1">Special days</h2><button class="btn" type="button" data-act="addDay">${ic('plus')} Add a day</button></div><p class="muted" style="margin:0">Days off, early dismissals and events. They are highlighted at the top of that day on Spaces.</p>
+  <ul class="list">${days.map((x, i) => `<li class="li"><input type="date" value="${esc(x.date)}" data-sday="${i}:date" style="width:auto"><input value="${esc(x.note)}" data-sday="${i}:note" placeholder="for example No school" style="flex:1"><button class="x" type="button" data-act="removeDay" data-i="${i}" aria-label="Remove day">${ic('x')}</button></li>`).join('') || empty('No special days yet.')}</ul></div>`;
+}
+let spT;
+function saveSpaceSettings(patch) { const s = S.d.settings; s.spaceRules = Object.assign({}, R(), patch.rules || {}); if (patch.specialDays) s.specialDays = patch.specialDays; clearTimeout(spT); spT = setTimeout(() => act('saveSpaceSettings', { rules: s.spaceRules, specialDays: s.specialDays || [] }, 'Saved'), 400); }
+
 /* ---------- admin ---------- */
-const ATABS = [['overview', 'Overview', null], ['approvals', 'Approvals', 'approve'], ['people', 'People', 'people'], ['rooms', 'Classrooms', 'rooms'], ['roles', 'Roles', 'settings'], ['features', 'Features', 'settings'], ['look', 'Look and contact', 'settings'], ['news', 'Announcements', 'news'], ['copy', 'Copy for another school', 'settings']];
+const ATABS = [['overview', 'Overview', null], ['approvals', 'Approvals', null], ['people', 'People', 'people'], ['rooms', 'Classrooms', 'rooms'], ['roles', 'Roles', 'settings'], ['features', 'Features', 'settings'], ['look', 'Look and contact', 'settings'], ['news', 'Announcements', 'news'], ['spacesetup', 'Spaces', 'spaces'], ['copy', 'Copy for another school', 'settings']];
 function vAdmin() {
-  const tabs = ATABS.filter(t => !t[2] || can(t[2]));
+  const tabs = ATABS.filter(t => t[0] === 'approvals' ? (can('approve') || can('spaces')) : (!t[2] || can(t[2])));
   if (!tabs.some(t => t[0] === S.at)) S.at = 'overview';
-  const f = { overview: aOverview, approvals: aApprovals, people: aPeople, rooms: aRooms, roles: aRoles, features: aFeatures, look: aLook, news: aNews, copy: aCopy }[S.at];
+  const f = { spacesetup: aSpaces, overview: aOverview, approvals: aApprovals, people: aPeople, rooms: aRooms, roles: aRoles, features: aFeatures, look: aLook, news: aNews, copy: aCopy }[S.at];
   return `<div class="admin"><div class="side">${tabs.map(([k, l]) => `<button type="button" data-at="${k}" aria-pressed="${S.at === k}">${esc(l)}</button>`).join('')}</div><div class="stack">${pinCard()}${f()}</div></div>`;
 }
 function pinCard() { const p = S.d.pinFor; if (!p) return ''; const msg = pinMsg(p); return `<div class="card pincard stack"><h3>One-time PIN for ${esc(p.name)}</h3><div class="pin">${esc(p.pin)}</div><p style="margin:0">Send this to ${esc(p.email)}. They sign in with their email and this PIN, then pick their own. This PIN will not show again.</p><textarea readonly rows="3" id="pinMsg">${esc(msg)}</textarea><div class="row"><button class="btn pri" type="button" data-act="copyPin">Copy message</button><a class="btn" href="mailto:${esc(p.email)}?subject=${encodeURIComponent('Your ' + set().name + ' sign-in')}&body=${encodeURIComponent(msg)}">Open in email</a><button class="btn ghost" type="button" data-act="donePin">Done</button></div></div>`; }
@@ -436,8 +552,10 @@ function aOverview() {
   <div class="card"><h3>Recent posts</h3><ul class="list" style="margin-top:10px">${d.posts.slice().sort((a, b) => b.ts - a.ts).slice(0, 6).map(p => `<li class="li">${av(p.uid, 1)}<div style="flex:1"><div class="t">${esc(p.title || p.text.slice(0, 60))}</div><div class="muted">${esc(user(p.uid).name)} · ${esc(p.aud === 'group' ? 'Group' : audLabel(p.aud, p.room))} · ${ago(p.ts)}</div></div>${p.status === 'pending' ? '<span class="chip warn">Waiting</span>' : ''}</li>`).join('') || empty('No posts yet.')}</ul></div>`;
 }
 function aApprovals() {
+  if (!can('approve')) return `<div class="card"><h2>Space requests</h2>${spaceReqList(S.d.bookings.filter(b => b.status === 'pending'), true)}</div>`;
   const d = S.d, pu = d.users.filter(u => u.status === 'pending'), pp = d.posts.filter(p => p.status === 'pending');
   return `<div class="card"><h2>Join requests</h2>${pu.length ? `<div class="scroll"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Joining as</th><th>Classroom</th><th>Note</th><th></th></tr></thead><tbody>${pu.map(u => `<tr><td><b>${esc(u.name)}</b>${u.child ? `<br><span class="muted">${esc(u.child)}</span>` : ''}</td><td>${esc(u.email)}</td><td><select data-jrole="${u.id}">${SH_ROLES.filter(r => r !== 'admin' && (r !== 'lead' || me().role === 'admin')).map(r => opt(r, roleName(r), u.role)).join('')}</select></td><td><select data-jroom="${u.id}">${opt('', 'None')}${d.rooms.map(r => opt(r.id, r.name, (u.rooms || [])[0])).join('')}</select></td><td class="muted">${esc(u.note || '')}</td><td style="white-space:nowrap"><button class="btn sm pri" type="button" data-act="approveUser" data-id="${u.id}">Approve</button> <button class="btn sm ghost bad" type="button" data-act="removePerson" data-id="${u.id}">Decline</button></td></tr>`).join('')}</tbody></table></div>` : empty('No join requests.')}</div>
+  ${can('spaces') && on('spaces') ? `<div class="card"><h2>Space requests</h2>${spaceReqList(S.d.bookings.filter(b => b.status === 'pending'), true)}</div>` : ''}
   <div class="card"><div class="ch"><h2>Posts waiting</h2>${pp.length > 1 ? `<button class="btn sm pri" type="button" data-act="approveAll">Approve all ${pp.length}</button>` : ''}</div>${pp.length ? pp.map(postCard).join('') : empty('No posts waiting.')}</div>`;
 }
 let pq = '';
@@ -515,6 +633,7 @@ function aCopy() {
 /* ---------- dialogs ---------- */
 function dialog(html, onSubmit) {
   const d = $('#dlg'), f = $('#dlgForm');
+  f.oninput = null; f.onchange = null;
   f.innerHTML = html + `<div class="row"><span class="sp"></span><button class="btn" value="cancel" type="button" data-act="dlgClose">Cancel</button><button class="btn pri" type="submit">Save</button></div>`;
   f.onsubmit = async ev => { ev.preventDefault(); const ok = await onSubmit(new FormData(f)); if (ok !== false) d.close(); };
   d.showModal(); const first = f.querySelector('input,textarea,select'); if (first) first.focus();
@@ -600,6 +719,7 @@ function wireSorts() {
 function sorted(kind, keys) {
   if (kind === 'dash') { const { hidden } = dashKeys(); savePrefs({ dash: keys.concat(hidden.filter(k => !keys.includes(k))), hidden: [...new Set([...(prefs().hidden || []), ...hidden])] }); }
   if (kind === 'tools') { keys.forEach((k, i) => { const t = S.d.tools.find(x => x.id === k); if (t) t.ord = i; }); saveTools(); }
+  if (kind === 'spaces') { const rs = keys.map(k => S.d.spaces.find(r => r.id === k)).filter(Boolean); act('saveSpaces', { spaces: rs }); }
   if (kind === 'rooms') { const rs = keys.map(k => S.d.rooms.find(r => r.id === k)).filter(Boolean); act('saveRooms', { rooms: rs }); }
 }
 
@@ -614,12 +734,13 @@ function saveSetting(path, v) {
 
 /* ---------- events ---------- */
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-tab],[data-act],[data-at],[data-room],[data-thread],[data-group],[data-person],[data-demo]'); if (!t) return;
+  const t = ev.target.closest('[data-tab],[data-act],[data-at],[data-room],[data-spc],[data-thread],[data-group],[data-person],[data-demo]'); if (!t) return;
   if (t.dataset.demo) { const r = t.dataset.demo; if (r === 'reset') SH_DEMO.reset(); else { DEMO_ROLE = r; store.set('sh_demo_role', r); } TOKEN = DEMO_ROLE === 'public' ? '' : SH_DEMO.as(DEMO_ROLE); S.d = null; S.tab = 'home'; S.page = ''; S.group = ''; S.thread = ''; demoBar(); S.pub = await call('public'); if (TOKEN) { S.d = await call('load'); S.tab = 'dash'; } applyLook(); render(); scrollTo(0, 0); return; }
   if (t.closest('a[href]') && !t.dataset.act) return;
   if (t.dataset.tab && !t.dataset.act) { ev.preventDefault(); S.tab = t.dataset.tab; if (t.dataset.at) S.at = t.dataset.at; if (t.dataset.thread) S.thread = t.dataset.thread; if (t.dataset.group) S.group = t.dataset.group; if (S.tab === 'page') S.page = ''; render(); scrollTo(0, 0); return; }
   if (t.dataset.at && !t.dataset.act) { S.at = t.dataset.at; S.tab = 'admin'; render(); return; }
   if (t.dataset.room && !t.dataset.act) { S.room = t.dataset.room; render(); return; }
+  if (t.dataset.spc && !t.dataset.act) { S.space = t.dataset.spc; render(); return; }
   if (t.dataset.thread && !t.dataset.act) { S.thread = t.dataset.thread; S.newThread = false; render(); return; }
   if (t.dataset.group && !t.dataset.act) { S.group = t.dataset.group; render(); scrollTo(0, 0); return; }
   if (t.dataset.person && !t.dataset.act) { S.page = t.dataset.person; S.tab = 'page'; render(); scrollTo(0, 0); return; }
@@ -667,6 +788,16 @@ document.addEventListener('click', async ev => {
     case 'removeRoom': if (confirmBox('Remove this classroom? People stay, but they are no longer linked to it.')) act('saveRooms', { rooms: S.d.rooms.filter(r => r.id !== id) }); break;
     case 'exportSettings': { const blob = new Blob([JSON.stringify({ settings: S.d.adminSettings, rooms: S.d.rooms, tools: S.d.tools }, null, 2)], { type: 'application/json' }); const a2 = document.createElement('a'); a2.href = URL.createObjectURL(blob); a2.download = (set().name || 'school').replace(/[^\w -]/g, '') + ' SchoolHub settings.json'; a2.click(); break; }
     case 'dlgClose': $('#dlg').close(); break;
+    case 'weekGo': S.week = +t.dataset.n === 0 ? schoolWeek() : addD(S.week || schoolWeek(), +t.dataset.n); render(); break;
+    case 'newBooking': bookingDialog('', t.dataset.date ? { date: t.dataset.date, time: t.dataset.time } : null); break;
+    case 'openBooking': bookingInfo(id); break;
+    case 'editBooking': $('#dlg').close(); bookingDialog(id); break;
+    case 'removeBooking': if (confirmBox('Remove this booking? If it repeats, every week of it is removed.')) { $('#dlg').close(); act('removeBooking', { id }, 'Removed'); } break;
+    case 'decide': { let note = ''; if (t.dataset.d === 'denied') { note = window.prompt('Why not? (optional, the person sees this)'); if (note === null) break; } if ($('#dlg').open) $('#dlg').close(); await act('decideBooking', { id, decision: t.dataset.d, note }, t.dataset.d === 'ok' ? 'Approved' : 'Marked not approved'); break; }
+    case 'addSpace': act('saveSpaces', { spaces: [...S.d.spaces.slice().sort((a, b) => a.ord - b.ord), { name: 'New space', color: '#2f7d5b', notes: '' }] }); break;
+    case 'removeSpace': if (confirmBox('Remove this space and all of its bookings?')) act('saveSpaces', { spaces: S.d.spaces.filter(x => x.id !== id) }, 'Removed'); break;
+    case 'addDay': saveSpaceSettings({ specialDays: [...(set().specialDays || []), { date: todayISO(), note: '' }] }); render(); break;
+    case 'removeDay': saveSpaceSettings({ specialDays: (set().specialDays || []).filter((x, i) => i !== +t.dataset.i) }); render(); break;
   }
 });
 function confirmBox(t) { return window.confirm(t); }
@@ -695,6 +826,9 @@ document.addEventListener('change', ev => {
   if (t.dataset.tcat) { const x = S.d.tools.find(y => y.id === t.dataset.tcat); x.cat = t.value; saveTools(); }
   if (t.dataset.tsign) { const x = S.d.tools.find(y => y.id === t.dataset.tsign); x.signin = t.checked; saveTools(); }
   if (t.dataset.prole) act('savePerson', { person: { id: t.dataset.prole, role: t.value } }, 'Saved');
+  if (t.dataset.scolor) { const x = S.d.spaces.find(y => y.id === t.dataset.scolor); x.color = t.value; act('saveSpaces', { spaces: S.d.spaces.slice().sort((a, b) => a.ord - b.ord) }); }
+  if (t.dataset.srule) saveSpaceSettings({ rules: { [t.dataset.srule]: t.dataset.srule === 'start' || t.dataset.srule === 'end' ? t.value : +t.value } });
+  if (t.dataset.sday) { const [i, k] = t.dataset.sday.split(':'), list = (set().specialDays || []).map(x => Object.assign({}, x)); list[+i][k] = t.value; saveSpaceSettings({ specialDays: list }); }
   if (t.dataset.rcolor) { const r = S.d.rooms.find(x => x.id === t.dataset.rcolor); r.color = t.value; act('saveRooms', { rooms: S.d.rooms }); }
   if (t.dataset.perm) { const [r, k] = t.dataset.perm.split(':'); saveSetting('perms.' + r + '.' + k, t.checked); }
   if (t.dataset.set) saveSetting(t.dataset.set, t.checked);
@@ -712,6 +846,7 @@ document.addEventListener('focusout', ev => {
   const v = t.innerText.trim();
   if (t.dataset.edit) { const cur = t.dataset.edit.split('.').reduce((o, k) => (o || {})[k], set()); if (v && v !== cur) saveSetting(t.dataset.edit, v); }
   if (t.dataset.tedit) { const [id, k] = t.dataset.tedit.split(':'), x = S.d.tools.find(y => y.id === id); if (x && v !== x[k] && !(k === 'desc' && v === 'Add a description')) { x[k] = v; saveTools(); } }
+  if (t.dataset.sedit) { const [id, k] = t.dataset.sedit.split(':'), x = S.d.spaces.find(y => y.id === id); if (x && v !== x[k] && !(k === 'notes' && v.startsWith('Add a note'))) { x[k] = v; act('saveSpaces', { spaces: S.d.spaces.slice().sort((a, b) => a.ord - b.ord) }); } }
   if (t.dataset.redit) { const [id, k] = t.dataset.redit.split(':'), r = S.d.rooms.find(y => y.id === id); if (r && v !== r[k] && !(k === 'grade' && v === 'Add grades')) { r[k] = v; act('saveRooms', { rooms: S.d.rooms }); } }
   if (t.dataset.pedit) { const k = t.dataset.pedit, p = Object.assign({}, me().page || {}); if (v === t.dataset.hint) return; if (v !== (p[k] || '')) { p[k] = v; act('savePage', { page: p }, 'Saved'); } }
 });

@@ -1,5 +1,6 @@
 /**
- * SchoolHub — Apps Script backend (v1.0, 2026-12-12)
+ * SchoolHub — Apps Script backend (v1.2, 2026-12-12)
+ * v1.2: Spaces (room booking, from Spacebook): Spaces and Bookings tabs. Dates and times are kept as plain text.
  *
  * The GitHub site talks to this through the web app link. All the rules for who can see
  * and do what live in Core.gs (the same file as core.js on the site).
@@ -25,7 +26,7 @@ const ADMIN_EMAIL = 'you@yourschool.org';
 const ADMIN_NAME = 'School Admin';
 
 function book_() { return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActive(); }
-const TAB_NAMES = { users: 'People', rooms: 'Classrooms', posts: 'Posts', comments: 'Replies', reacts: 'Reactions', letters: 'Letters', msgs: 'Messages', events: 'Calendar', news: 'Announcements', tools: 'Tools', groups: 'Groups' };
+const TAB_NAMES = { users: 'People', rooms: 'Classrooms', posts: 'Posts', comments: 'Replies', reacts: 'Reactions', letters: 'Letters', msgs: 'Messages', events: 'Calendar', news: 'Announcements', tools: 'Tools', groups: 'Groups', spaces: 'Spaces', bookings: 'Bookings' };
 
 function H_() {
   return {
@@ -78,7 +79,7 @@ function load_() {
     const js = SH_JSON[t] || [];
     db[t] = rows.filter(r => r[head.indexOf('id')] !== '').map(r => {
       const o = {};
-      head.forEach((h, i) => { let v = r[i]; if (js.indexOf(h) > -1) { try { v = v ? JSON.parse(v) : (h === 'rooms' || h === 'roles' || h === 'members' ? [] : {}); } catch (e) { v = {}; } } o[h] = v; });
+      head.forEach((h, i) => { let v = r[i]; if (v instanceof Date) v = dateText_(v, h); if (js.indexOf(h) > -1) { try { v = v ? JSON.parse(v) : (h === 'rooms' || h === 'roles' || h === 'members' ? [] : {}); } catch (e) { v = {}; } } o[h] = v; });
       return o;
     });
   });
@@ -104,8 +105,16 @@ function save_(db) {
     const sh = sheet_(t), lc = sh.getLastColumn(), head = sh.getRange(1, 1, 1, lc).getValues()[0], js = SH_JSON[t] || [];
     const rows = db[t].map(o => head.map(h => { const v = o[h]; if (js.indexOf(h) > -1) return JSON.stringify(v == null ? '' : v); return v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : v); }));
     if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, lc).clearContent();
+    (SH_TEXT[t] || []).forEach(h => { const c = head.indexOf(h); if (c > -1) sh.getRange(2, c + 1, Math.max(rows.length, 1) + 50, 1).setNumberFormat('@'); });
     if (rows.length) sh.getRange(2, 1, rows.length, lc).setValues(rows);
   });
+}
+
+/* A cell Google Sheets turned into a date or time: give back the text the site expects. */
+function dateText_(v, h) {
+  const tz = book_().getSpreadsheetTimeZone();
+  if (v.getFullYear() < 1901 || /time|^end$/i.test(h)) return Utilities.formatDate(v, tz, 'HH:mm');
+  return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
 }
 
 /* ---------- private photos ---------- */
@@ -141,6 +150,7 @@ function setup() {
     Logger.log('First admin: ' + u.email + '  One-time PIN: ' + pin + '  (you pick your own PIN when you sign in)');
   } else Logger.log('An admin already exists. Nothing changed there.');
   if (!db.tools.length) { db.tools = starterTools_(); db._dirty.tools = 1; }
+  if (!db.spaces.length) { db.spaces = ['Gym', 'Library', 'Art Room', 'Sensory Room'].map((n, i) => ({ id: Utilities.getUuid(), name: n, color: ['#1f4e79', '#2f7d5b', '#c0561f', '#8a4fbf'][i], ord: i, notes: '' })); db._dirty.spaces = 1; }
   save_(db);
   const del = book_().getSheetByName('Sheet1'); if (del && del.getLastRow() === 0 && book_().getSheets().length > 1) book_().deleteSheet(del);
 }

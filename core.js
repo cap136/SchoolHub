@@ -6,7 +6,7 @@
    so the sample site and the real school behave the same way.
    ===================================================================== */
 
-var SH_VERSION = '1.0';
+var SH_VERSION = '1.2';
 
 /* Sheet tabs and their columns. Columns in SH_JSON hold lists or settings as text. */
 var SH_COLS = {
@@ -20,8 +20,12 @@ var SH_COLS = {
   events:   ['id', 'title', 'date', 'time', 'end', 'where', 'aud', 'room', 'uid'],
   news:     ['id', 'title', 'text', 'aud', 'ts', 'until', 'uid'],
   tools:    ['id', 'name', 'url', 'cat', 'desc', 'roles', 'ord', 'hidden', 'signin'],
-  groups:   ['id', 'name', 'desc', 'members', 'owner', 'ts']
+  groups:   ['id', 'name', 'desc', 'members', 'owner', 'ts'],
+  spaces:   ['id', 'name', 'color', 'ord', 'notes'],
+  bookings: ['id', 'sid', 'title', 'grp', 'uid', 'date', 'endDate', 'time', 'endTime', 'freq', 'until', 'desc', 'spots', 'status', 'ts', 'note']
 };
+/* Columns kept as plain text in the sheet so Google Sheets does not turn them into dates. */
+var SH_TEXT = { events: ['date', 'time', 'end'], news: ['until'], bookings: ['date', 'endDate', 'time', 'endTime', 'until'] };
 var SH_JSON = { users: ['rooms', 'page', 'prefs'], tools: ['roles'], groups: ['members'] };
 var SH_TABLES = Object.keys(SH_COLS);
 
@@ -40,7 +44,8 @@ var SH_FEATURES = [
   ['tools', 'Tool network', 'The school\'s list of tools and sites, shown to the roles you pick.'],
   ['calendar', 'Calendar', 'Events for the public, staff, families or one classroom.'],
   ['news', 'Announcements', 'Short notices at the top of dashes and the public page.'],
-  ['directory', 'Staff directory', 'Staff and families can see who works in each classroom.']
+  ['directory', 'Staff directory', 'Staff and families can see who works in each classroom.'],
+  ['spaces', 'Spaces (room booking)', 'Staff see every shared space for the week, book activities and request a space. Approvers say yes or no.']
 ];
 
 /* What each role can do (Admin, Roles). */
@@ -53,6 +58,7 @@ var SH_PERMS = [
   ['events', 'Add calendar events'],
   ['news', 'Post announcements'],
   ['toolsEdit', 'Edit the tool network'],
+  ['spaces', 'Approve space requests and set up spaces'],
   ['settings', 'Change school settings and features']
 ];
 
@@ -67,14 +73,16 @@ function shDefaults() {
     about: 'Tell families about your school here. Admins can tap this text to change it.',
     contact: { address: '123 School Street', phone: '(555) 555-0100', email: 'office@yourschool.org', hours: 'Mon–Fri 7:30–3:30' },
     roleNames: { admin: 'Admin', lead: 'Classroom Lead', teacher: 'Teacher', staff: 'Support Staff', family: 'Family' },
-    features: { publicSite: true, staffFeed: true, familyFeed: true, letters: true, pages: true, groups: true, messages: true, tools: true, calendar: true, news: true, directory: true },
+    features: { publicSite: true, staffFeed: true, familyFeed: true, letters: true, pages: true, groups: true, messages: true, tools: true, calendar: true, news: true, directory: true, spaces: true },
     perms: {
-      admin:   { postStaff: true, postFamily: true, approve: true, people: true, rooms: true, events: true, news: true, toolsEdit: true, settings: true },
-      lead:    { postStaff: true, postFamily: true, approve: true, people: true, rooms: false, events: true, news: true, toolsEdit: false, settings: false },
+      admin:   { postStaff: true, postFamily: true, approve: true, people: true, rooms: true, events: true, news: true, toolsEdit: true, spaces: true, settings: true },
+      lead:    { postStaff: true, postFamily: true, approve: true, people: true, rooms: false, events: true, news: true, toolsEdit: false, spaces: true, settings: false },
       teacher: { postStaff: true, postFamily: true, approve: false, people: false, rooms: false, events: true, news: false, toolsEdit: false, settings: false },
       staff:   { postStaff: true, postFamily: false, approve: false, people: false, rooms: false, events: false, news: false, toolsEdit: false, settings: false },
       family:  { postStaff: false, postFamily: false, approve: false, people: false, rooms: false, events: false, news: false, toolsEdit: false, settings: false }
     },
+    spaceRules: { ahead: 30, days: 3, start: '07:30', end: '15:30' },
+    specialDays: [],
     approveFamilyPosts: true,
     approveStaffPosts: false,
     familyReplies: true,
@@ -103,6 +111,51 @@ function shRooms_(u) { return Array.isArray(u && u.rooms) ? u.rooms.map(String) 
 function shShares_(a, b) { var B = shRooms_(b); return shRooms_(a).some(function (r) { return B.indexOf(r) > -1; }); }
 function shPin_(H) { return String(100000 + Math.floor(H.rand() * 900000)); }
 function shErr_(msg, extra) { var o = { ok: false, error: msg }; if (extra) for (var k in extra) o[k] = extra[k]; return o; }
+
+/* ---------------- spaces (room booking) ---------------- */
+function shUTC_(d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); }
+function shDays_(a, b) { return Math.round((shUTC_(b) - shUTC_(a)) / 864e5); }
+function shAddDays_(d, n) { return new Date(shUTC_(d) + n * 864e5).toISOString().slice(0, 10); }
+function shDow_(d) { return new Date(shUTC_(d)).getUTCDay(); }
+function shMin_(t) { var m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; }
+function shIsDate_(d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || ''); }
+/* Does a booking happen on this day? Repeats skip Saturdays and Sundays. */
+function shOccurs(b, d) {
+  if (!shIsDate_(b.date) || d < b.date) return false;
+  var f = b.freq || 'once';
+  if (f === 'once') return d <= (b.endDate || b.date);
+  if (b.until && d > b.until) return false;
+  var dow = shDow_(d); if (dow === 0 || dow === 6) return false;
+  if (f === 'daily') return true;
+  var n = shDays_(b.date, d);
+  if (f === 'weekly') return n % 7 === 0;
+  if (f === 'biweekly') return n % 14 === 0;
+  return false;
+}
+/* Other bookings in the same space at overlapping times (looks up to a year ahead). */
+function shClashes(db, nb, skipId) {
+  var out = [], start = nb.date; if (!shIsDate_(start)) return out;
+  var last = (nb.freq || 'once') === 'once' ? (nb.endDate || start) : (nb.until || shAddDays_(start, 180));
+  if (shDays_(start, last) > 370) last = shAddDays_(start, 370);
+  var s1 = shMin_(nb.time), e1 = shMin_(nb.endTime); if (s1 == null) return out; if (e1 == null || e1 <= s1) e1 = s1 + 60;
+  for (var d = start; d <= last && out.length < 6; d = shAddDays_(d, 1)) {
+    if (!shOccurs(nb, d)) continue;
+    db.bookings.forEach(function (b) {
+      if (String(b.id) === String(skipId) || b.status === 'denied' || String(b.sid) !== String(nb.sid) || !shOccurs(b, d)) return;
+      var s2 = shMin_(b.time), e2 = shMin_(b.endTime); if (s2 == null) return; if (e2 == null || e2 <= s2) e2 = s2 + 60;
+      if (s1 < e2 && s2 < e1 && out.length < 6) out.push({ date: d, id: b.id, title: b.title, status: b.status, time: b.time });
+    });
+  }
+  return out;
+}
+/* Booking rules from Admin, Spaces: how far ahead, and how many days in a row. */
+function shRuleNotes(db, nb, today) {
+  var r = db.settings.spaceRules || {}, out = [];
+  if (shIsDate_(nb.date) && r.ahead && shDays_(today, nb.date) > +r.ahead) out.push('More than ' + r.ahead + ' days ahead.');
+  if ((nb.freq || 'once') === 'once' && nb.endDate && r.days && shDays_(nb.date, nb.endDate) + 1 > +r.days) out.push('Longer than ' + r.days + ' days in a row.');
+  if (shIsDate_(nb.date) && shDays_(today, nb.date) < 0) out.push('That date has already passed.');
+  return out;
+}
 
 /* What a person (or the public) is allowed to see of a post. */
 function shSeesPost(db, u, p) {
@@ -136,7 +189,7 @@ function shPublicUser_(db, u, viewer) {
 
 function shPublicSettings_(db) {
   var s = db.settings, o = {};
-  ['name', 'tagline', 'logo', 'accent', 'accent2', 'font', 'about', 'contact', 'roleNames', 'features', 'emojiTabs', 'toolCats', 'reactions', 'approveFamilyPosts', 'approveStaffPosts', 'familyReplies', 'dash'].forEach(function (k) { o[k] = s[k]; });
+  ['name', 'tagline', 'logo', 'accent', 'accent2', 'font', 'about', 'contact', 'roleNames', 'features', 'emojiTabs', 'toolCats', 'reactions', 'approveFamilyPosts', 'approveStaffPosts', 'familyReplies', 'dash', 'spaceRules', 'specialDays'].forEach(function (k) { o[k] = s[k]; });
   o.needsCode = !!s.joinCode;
   return o;
 }
@@ -196,6 +249,8 @@ function shView(db, me) {
     news: shOn(db, 'news') ? db.news.filter(function (n) { return (!n.until || n.until >= today) && (n.aud === 'all' || shSeesAud_(db, me, n.aud, '')); }) : [],
     tools: shOn(db, 'tools') ? db.tools.filter(function (t) { return shCan(db, me, 'toolsEdit') || (!shTrue_(t.hidden) && ((t.roles || []).indexOf(me.role) > -1 || (t.roles || []).indexOf('public') > -1)); }) : [],
     groups: staff && shOn(db, 'groups') ? db.groups.filter(function (g) { return me.role === 'admin' || (g.members || []).map(String).indexOf(String(me.id)) > -1; }) : [],
+    spaces: staff && shOn(db, 'spaces') ? db.spaces : [],
+    bookings: staff && shOn(db, 'spaces') ? db.bookings.filter(function (b) { return b.status !== 'denied' || String(b.uid) === String(me.id); }) : [],
     perms: {}
   };
   SH_PERMS.forEach(function (p) { out.perms[p[0]] = shCan(db, me, p[0]); });
@@ -462,8 +517,62 @@ function shHandle(db, b, H) {
       shRemove_(db, 'reacts', function (x) { return String(x.uid) === String(gone) || theirPosts.indexOf(x.pid) > -1; });
       shRemove_(db, 'letters', function (x) { return String(x.from) === String(gone) || String(x.to) === String(gone); });
       shRemove_(db, 'msgs', function (x) { return String(x.from) === String(gone) || String(x.to) === String(gone); });
+      shRemove_(db, 'bookings', function (x) { return String(x.uid) === String(gone); });
       db.groups.forEach(function (g) { g.members = (g.members || []).filter(function (m) { return String(m) !== String(gone); }); }); shTouch_(db, 'groups');
       break;
+    }
+
+    case 'saveBooking': {
+      if (!staff || !shOn(db, 'spaces')) return shErr_('Spaces are for staff.');
+      var nb = b.booking || {}, isApp = shCan(db, me, 'spaces'), ex2 = nb.id ? shFind_(db.bookings, nb.id) : null;
+      if (ex2 && !isApp && !(String(ex2.uid) === String(me.id) && ex2.status === 'pending')) return shErr_('You can change your own requests until they are approved.');
+      if (!shFind_(db.spaces, nb.sid)) return shErr_('Pick a space.');
+      var bk = { sid: String(nb.sid), title: shStr_(nb.title, 120).trim(), grp: shStr_(nb.grp, 80), date: shStr_(nb.date), endDate: shStr_(nb.endDate), time: shStr_(nb.time), endTime: shStr_(nb.endTime), freq: ['once', 'daily', 'weekly', 'biweekly'].indexOf(nb.freq) > -1 ? nb.freq : 'once', until: shStr_(nb.until), desc: shStr_(nb.desc, 1000), spots: shStr_(nb.spots, 10) };
+      if (!bk.title) return shErr_('Say what the space is for.');
+      if (!shIsDate_(bk.date) || shMin_(bk.time) == null) return shErr_('Pick a date and a start time.');
+      if (bk.endTime && shMin_(bk.endTime) <= shMin_(bk.time)) return shErr_('The end time has to be after the start time.');
+      if (bk.freq !== 'once') bk.endDate = ''; else bk.until = '';
+      if (bk.endDate && bk.endDate < bk.date) return shErr_('The last day has to be on or after the first day.');
+      if (bk.until && bk.until < bk.date) return shErr_('"Repeat until" has to be on or after the first day.');
+      var today = b.today && shIsDate_(b.today) ? b.today : new Date(H.now()).toISOString().slice(0, 10);
+      var rules = shRuleNotes(db, bk, today);
+      if (rules.length && !isApp) return shErr_(rules.join(' '));
+      var cl = shClashes(db, bk, ex2 ? ex2.id : '');
+      if (cl.length && !(isApp && b.force)) return shErr_('That time is taken: ' + cl[0].title + ' on ' + cl[0].date + (cl[0].status === 'pending' ? ' (waiting for approval)' : '') + '.', { clash: cl });
+      if (!ex2) { ex2 = { id: id(), uid: me.id, ts: now, note: '' }; db.bookings.push(ex2); }
+      for (var k2 in bk) ex2[k2] = bk[k2];
+      ex2.status = isApp ? 'ok' : 'pending';
+      shTouch_(db, 'bookings'); break;
+    }
+
+    case 'decideBooking': {
+      if (!shCan(db, me, 'spaces')) return shErr_('Only space approvers can do that.');
+      var db2 = shFind_(db.bookings, b.id); if (!db2) return shErr_('That request is gone.');
+      if (b.decision === 'ok') { var c2 = shClashes(db, db2, db2.id).filter(function (c) { return c.status === 'ok'; }); if (c2.length && !b.force) return shErr_('It now clashes with ' + c2[0].title + ' on ' + c2[0].date + '.', { clash: c2 }); }
+      db2.status = b.decision === 'ok' ? 'ok' : 'denied'; db2.note = shStr_(b.note, 300);
+      shTouch_(db, 'bookings'); break;
+    }
+
+    case 'removeBooking': {
+      var rb = shFind_(db.bookings, b.id);
+      if (!rb || (String(rb.uid) !== String(me.id) && !shCan(db, me, 'spaces'))) return shErr_('You can only remove your own bookings.');
+      shRemove_(db, 'bookings', function (x) { return x.id === rb.id; }); break;
+    }
+
+    case 'saveSpaces': {
+      if (!shCan(db, me, 'spaces')) return shErr_('You cannot set up spaces.');
+      db.spaces = (b.spaces || []).map(function (r, i) { return { id: r.id || id(), name: shStr_(r.name, 60) || 'Space', color: shStr_(r.color, 20), ord: i, notes: shStr_(r.notes, 300) }; });
+      var keep2 = db.spaces.map(function (x) { return String(x.id); });
+      shRemove_(db, 'bookings', function (x) { return keep2.indexOf(String(x.sid)) < 0; });
+      shTouch_(db, 'spaces'); break;
+    }
+
+    case 'saveSpaceSettings': {
+      if (!shCan(db, me, 'spaces')) return shErr_('You cannot change space settings.');
+      var rr = b.rules || {}, cr = db.settings.spaceRules || {};
+      db.settings.spaceRules = { ahead: Math.max(0, Math.min(365, parseInt(rr.ahead != null ? rr.ahead : cr.ahead, 10) || 0)), days: Math.max(0, Math.min(60, parseInt(rr.days != null ? rr.days : cr.days, 10) || 0)), start: shMin_(rr.start) != null ? rr.start : cr.start, end: shMin_(rr.end) != null ? rr.end : cr.end };
+      if (Array.isArray(b.specialDays)) db.settings.specialDays = b.specialDays.filter(function (x) { return x && shIsDate_(x.date); }).map(function (x) { return { date: x.date, note: shStr_(x.note, 80) }; });
+      db._dirty.settings = 1; break;
     }
 
     case 'photo': {
@@ -479,4 +588,4 @@ function shHandle(db, b, H) {
   var v = shView(db, meNow); delete db._pinFor; return v;
 }
 
-if (typeof module !== 'undefined') module.exports = { shHandle: shHandle, shDefaults: shDefaults, SH_COLS: SH_COLS, SH_JSON: SH_JSON, SH_TABLES: SH_TABLES };
+if (typeof module !== 'undefined') module.exports = { shHandle: shHandle, shDefaults: shDefaults, SH_COLS: SH_COLS, SH_JSON: SH_JSON, SH_TABLES: SH_TABLES, shOccurs: shOccurs, shClashes: shClashes };

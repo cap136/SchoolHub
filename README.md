@@ -27,9 +27,18 @@ Admin, Classroom Lead, Teacher, Support Staff and Family. Admins rename roles an
 - Families see whole-school posts and posts for their own child's classroom, can react and reply, message their classroom team, and see the staff who work with their child. They never see other families' details.
 - Not signed in: the public page only (about, public announcements, public events, contact, public tools).
 
+## Spaces (room booking, from Spacebook)
+
+The **Spaces** tab is Caitlin's Spacebook built into SchoolHub. Staff see every shared space for the week (Mon–Fri time grid, filter by space), tap a booking for details, or tap an empty time to ask for a space. Bookings can be one time, more than one day in a row, every school day, every week or every other week, with a group, description and spots open.
+
+- The request form checks for clashes and the booking rules while it is filled in. Requests show on the grid as waiting (striped) so nobody asks for the same time.
+- Approvers (Admin and Classroom Lead by default, Admin → Roles → "Approve space requests and set up spaces") approve or say no with an optional note, from Spaces, the dash or Admin → Approvals. Their own bookings are approved right away, and they can book over a clash on purpose.
+- **Admin → Spaces:** add, rename, colour and reorder spaces; set the rules (furthest ahead, most days in a row, school day start and end); add special days (days off, early dismissals) that are highlighted on the grid.
+- Data: the Spaces and Bookings tabs in the school's sheet. Families never see Spaces.
+
 ## Features each school picks
 
-In **Admin → Features**: public page, staff feed, family feed, letters and shout-outs, staff pages, collab groups, family messages, tool network, calendar, announcements, staff directory. Also: approve family posts first, approve staff posts first, family replies, reaction words, tool groups, a school code for join requests, and emoji on tabs (off by default).
+In **Admin → Features**: public page, staff feed, family feed, letters and shout-outs, staff pages, collab groups, family messages, tool network, calendar, announcements, staff directory, spaces. Also: approve family posts first, approve staff posts first, family replies, reaction words, tool groups, a school code for join requests, and emoji on tabs (off by default).
 
 ## Signing in
 
